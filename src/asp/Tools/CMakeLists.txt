@@ -117,7 +117,7 @@ target_link_libraries(add_spot_rpc AspCamera AspSessions)
 install(TARGETS add_spot_rpc DESTINATION bin)
 
 add_executable(sicd_rpc_locus sicd_rpc_locus.cc)
-target_link_libraries(sicd_rpc_locus AspCore)
+target_link_libraries(sicd_rpc_locus AspCamera AspCore)
 install(TARGETS sicd_rpc_locus DESTINATION bin)
 
 add_executable(cam2rpc cam2rpc.cc)

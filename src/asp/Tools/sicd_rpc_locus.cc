@@ -26,6 +26,7 @@
 /// Also measures the curvature of the rigorous locus: the distance from the
 /// R/Rdot point at height h to the straight line through the +/-50 m points.
 
+#include <asp/Camera/RPCModel.h>
 #include <asp/Core/AspProgramOptions.h>
 #include <asp/Core/Macros.h>
 
@@ -362,72 +363,11 @@ struct Sicd {
   }
 };
 
-// The RPC from the GEC header, in the GDAL RPC metadata domain
-struct Rpc {
-  double line_off = 0, samp_off = 0, lat_off = 0, lon_off = 0, height_off = 0;
-  double line_scale = 0, samp_scale = 0, lat_scale = 0, lon_scale = 0,
-    height_scale = 0;
-  std::vector<double> line_num, line_den, samp_num, samp_den;
-
-  static double getVal(char** md, const char* key) {
-    const char* v = CSLFetchNameValue(md, key);
-    if (v == NULL)
-      vw::vw_throw(vw::ArgumentErr() << "Missing RPC metadata: " << key << "\n");
-    return atof(v);
-  }
-
-  static std::vector<double> getCoeffs(char** md, const char* key) {
-    const char* v = CSLFetchNameValue(md, key);
-    if (v == NULL)
-      vw::vw_throw(vw::ArgumentErr() << "Missing RPC metadata: " << key << "\n");
-    std::istringstream is(v);
-    std::vector<double> c;
-    double val = 0.0;
-    while (is >> val)
-      c.push_back(val);
-    if (c.size() != 20)
-      vw::vw_throw(vw::ArgumentErr() << "Expecting 20 values for " << key << "\n");
-    return c;
-  }
-
-  Rpc(char** md) {
-    if (md == NULL)
-      vw::vw_throw(vw::ArgumentErr() << "The GEC file has no RPC metadata.\n");
-    line_off     = getVal(md, "LINE_OFF");
-    samp_off     = getVal(md, "SAMP_OFF");
-    lat_off      = getVal(md, "LAT_OFF");
-    lon_off      = getVal(md, "LONG_OFF");
-    height_off   = getVal(md, "HEIGHT_OFF");
-    line_scale   = getVal(md, "LINE_SCALE");
-    samp_scale   = getVal(md, "SAMP_SCALE");
-    lat_scale    = getVal(md, "LAT_SCALE");
-    lon_scale    = getVal(md, "LONG_SCALE");
-    height_scale = getVal(md, "HEIGHT_SCALE");
-    line_num     = getCoeffs(md, "LINE_NUM_COEFF");
-    line_den     = getCoeffs(md, "LINE_DEN_COEFF");
-    samp_num     = getCoeffs(md, "SAMP_NUM_COEFF");
-    samp_den     = getCoeffs(md, "SAMP_DEN_COEFF");
-  }
-
-  // Closed-form forward projection. Output (line, samp).
-  vw::Vector2 forward(double lon, double lat, double h) const {
-    double P = (lat - lat_off) / lat_scale;
-    double L = (lon - lon_off) / lon_scale;
-    double H = (h - height_off) / height_scale;
-    double m[20] = {1, L, P, H, L * P, L * H, P * H, L * L, P * P, H * H,
-                    P * L * H, L * L * L, L * P * P, L * H * H, L * L * P,
-                    P * P * P, P * H * H, L * L * H, P * P * H, H * H * H};
-    double ln = 0, ld = 0, sn = 0, sd = 0;
-    for (int i = 0; i < 20; i++) {
-      ln += line_num[i] * m[i];
-      ld += line_den[i] * m[i];
-      sn += samp_num[i] * m[i];
-      sd += samp_den[i] * m[i];
-    }
-    return vw::Vector2(ln / ld * line_scale + line_off,
-                       sn / sd * samp_scale + samp_off);
-  }
-};
+// RPC forward projection. Output (line, samp).
+vw::Vector2 rpcLineSamp(asp::RPCModel const& rpc, double lon, double lat, double h) {
+  vw::Vector2 pix = rpc.geodetic_to_pixel(vw::Vector3(lon, lat, h));
+  return vw::Vector2(pix[1], pix[0]);
+}
 
 double mean(std::vector<double> const& v) {
   double s = 0.0;
@@ -467,9 +407,9 @@ void run(Options const& opt) {
     vw::vw_throw(vw::ArgumentErr() << "Cannot open: " << opt.gec_file << "\n");
   int nx = ds->GetRasterXSize();
   int ny = ds->GetRasterYSize();
-  Rpc rpc(ds->GetMetadata("RPC"));
-  double H0 = rpc.height_off;
-  double HS = rpc.height_scale;
+  asp::RPCModel rpc(opt.gec_file);
+  double H0 = rpc.lonlatheight_offset()[2];
+  double HS = rpc.lonlatheight_scale()[2];
   double gt[6] = {0, 1, 0, 0, 0, 1};
   if (ds->GetGeoTransform(gt) != CE_None)
     vw::vw_throw(vw::ArgumentErr() << "The GEC file has no geotransform.\n");
@@ -478,7 +418,7 @@ void run(Options const& opt) {
     vw::vw_throw(vw::ArgumentErr() << "The GEC file has no spatial reference.\n");
   double gsd = std::hypot(gt[1], gt[2]);
   if (ds_srs->IsGeographic())
-    gsd *= M_PER_DEG * cos(rpc.lat_off * M_PI / 180.0);
+    gsd *= M_PER_DEG * cos(rpc.lonlatheight_offset()[1] * M_PI / 180.0);
 
   vw::vw_out() << fmt("SICD %s  %dx%d  SS %.3f/%.3f m  graze %.1f  side %s  "
                       "SCP HAE %.1f\n",
@@ -520,13 +460,13 @@ void run(Options const& opt) {
                  << "R/Rdot mapping; that rests on the valid-data vertices, "
                  << "review/gates_check.py)\n";
 
-  // Gate 2: closed-form RPC vs the GDAL RPC transformer at one off-center,
+  // Gate 2: ASP RPCModel vs the GDAL RPC transformer at one off-center,
   // off-height point
   {
     double h = H0 + 200;
     vw::Vector3 llh = s.toLlh(s.toGroundOrThrow(s.scp_row + 2000, s.scp_col - 1500,
                                                 h, s.scp, false));
-    vw::Vector2 ls1 = rpc.forward(llh[0], llh[1], h);
+    vw::Vector2 ls1 = rpcLineSamp(rpc, llh[0], llh[1], h);
     char** tr_opts = CSLSetNameValue(NULL, "METHOD", "RPC");
     void* tr = GDALCreateGenImgProjTransformer2(ds, NULL, tr_opts);
     CSLDestroy(tr_opts);
@@ -538,7 +478,7 @@ void run(Options const& opt) {
     GDALGenImgProjTransform(tr, dst_to_src, 1, &x, &y, &z, &ok);
     GDALDestroyGenImgProjTransformer(tr);
     double s2 = x, l2 = y;
-    vw::vw_out() << fmt("gate 2: closed-form RPC vs GDAL, d(line, samp) = "
+    vw::vw_out() << fmt("gate 2: ASP RPCModel vs GDAL, d(line, samp) = "
                         "%.4f, %.4f px\n", ls1[0] - l2, ls1[1] - s2);
     // GDAL returns raster coordinates (pixel corner origin) = RPC line/sample + 0.5
     if (!ok || std::abs(ls1[0] - l2 + 0.5) >= 0.01 ||
@@ -564,7 +504,7 @@ void run(Options const& opt) {
       vw::Vector3 p = s.toGroundOrThrow(s.frow + a * s.nrow, s.fcol + b * s.ncol,
                                         0.0, s.scp, true);
       vw::Vector3 llh = s.toLlh(p);
-      vw::Vector2 ls = rpc.forward(llh[0], llh[1], llh[2]);
+      vw::Vector2 ls = rpcLineSamp(rpc, llh[0], llh[1], llh[2]);
       double l = ls[0], sm = ls[1];
       if (!(0 <= l && l < ny && 0 <= sm && sm < nx))
         continue;
@@ -606,7 +546,7 @@ void run(Options const& opt) {
         continue;
       }
       vw::Vector3 llh0 = s.toLlh(g0);
-      vw::Vector2 ls0 = rpc.forward(llh0[0], llh0[1], H0);
+      vw::Vector2 ls0 = rpcLineSamp(rpc, llh0[0], llh0[1], H0);
       if (!(0 <= ls0[0] && ls0[0] < ny && 0 <= ls0[1] && ls0[1] < nx))
         continue;
       n_in++;
@@ -616,7 +556,7 @@ void run(Options const& opt) {
       for (int d: dhs) {
         vw::Vector3 g = s.toGroundOrThrow(r, c, H0 + d, g0, false);
         vw::Vector3 llh = s.toLlh(g);
-        vw::Vector2 ls = rpc.forward(llh[0], llh[1], llh[2]);
+        vw::Vector2 ls = rpcLineSamp(rpc, llh[0], llh[1], llh[2]);
         drift[d].push_back(std::hypot(ls[0] - ls0[0], ls[1] - ls0[1]));
         vw::Vector3 v = g - gm;
         sag[d].push_back(vw::norm_2(v - vw::dot_prod(v, u) * u));
