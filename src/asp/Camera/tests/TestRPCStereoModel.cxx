@@ -63,6 +63,17 @@ void test_stereo_models(const std::string &path1, const std::string &path2) {
   vw::StereoModel plainStereoModel(camPtr1.get(), camPtr2.get());
   asp::RPCStereoModel     rpcStereoModel  (camPtr1.get(), camPtr2.get());
 
+  // A rough height guess to seed triangulate_pair's solver with. The RPC
+  // model's own normalization height offset is the height around which the
+  // RPC polynomial is valid for this camera / scene, so it is a much better
+  // starting guess than an arbitrary value such as 0, and, unlike a
+  // component of a triangulated ECEF point (which is not a height at all),
+  // it cannot send the solver wildly outside the region where the RPC
+  // approximation is meaningful.
+  RPCModel const* rpc_cam1 = dynamic_cast<RPCModel const*>(camPtr1.get());
+  ASSERT_TRUE(rpc_cam1 != NULL);
+  double height_guess = rpc_cam1->lonlatheight_offset()[2];
+
   // Generate a bunch of pixel pairs
   const int NUM_PIXELS = 10;
   Vector2 pixelBase(10000, 10000);
@@ -79,8 +90,32 @@ void test_stereo_models(const std::string &path1, const std::string &path2) {
     Vector3 xyzPlain = plainStereoModel(pixels1[i], pixels2[i], errorPlain);
     Vector3 xyzRpc   = rpcStereoModel  (pixels1[i], pixels2[i], errorRpc);
 
-    // The results should be identical
+    Vector3 errorRpcFull;
+    Vector3 xyzRpcFull
+      = rpcStereoModel.triangulate_pair(pixels1[i], pixels2[i], height_guess, errorRpcFull);
+
+    // The plain and RPC stereo models both approximate the RPC camera's ray
+    // as a straight line (RPCModel::point_and_dir samples image_to_ground()
+    // at only two heights, at most 50 m apart, around the reference height,
+    // and connects them with a line), so they should agree very closely.
+    // triangulate_pair instead solves for the actual intersection height by
+    // calling image_to_ground() directly at the solved-for height, which
+    // follows the RPC camera's true (possibly curved) imaging path. For
+    // scenes where the true intersection height is far from the reference
+    // height, or the viewing geometry is oblique enough for ray curvature to
+    // matter (e.g. the high-latitude/high-elevation Greenland case below),
+    // this can differ from the straight-ray answer by tens of meters, so a
+    // much looser tolerance is needed here than for the straight-ray
+    // comparison above.
     EXPECT_VECTOR_NEAR(xyzPlain, xyzRpc, 1e-4);
+    EXPECT_VECTOR_NEAR(xyzRpc, xyzRpcFull, 100.0);
+
+    // errorRpcFull is the vector between the two RPC ground points found at
+    // the solved-for height (one per camera), the same quantity that
+    // operator() returns its own errorVec as. These pixel pairs are not
+    // true matches, so the error norm can be large, but it should still be
+    // comparable between the two triangulation methods.
+    EXPECT_NEAR(norm_2(errorRpcFull), errorRpc, 50.0);
     //EXPECT_LT(abs(errorPlain - errorRpc), 1e-4);
   }
 }

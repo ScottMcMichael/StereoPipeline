@@ -61,8 +61,15 @@ namespace asp {
     virtual vw::Vector3 operator()(vw::Vector2 const& pix1,
                                    vw::Vector2 const& pix2,
                                    double& error) const;
+
+    /// Compute the closest intersection point of the two pixel observations tracing the fully accurate RPC
+    /// path instead of straight rays. On output, errorVec is set to the vector between the two
+    /// ground points (one per camera) found at the solved-for height, same as the errorVec
+    /// returned by operator().
+    vw::Vector3 triangulate_pair(vw::Vector2 const& pix1, vw::Vector2 const& pix2,
+                                 double height_estimate, vw::Vector3& errorVec) const;
   };
-  
+
 } // namespace asp
 
 #endif  // __ASP_CAMERA_RPCSTEREOMODEL_H__

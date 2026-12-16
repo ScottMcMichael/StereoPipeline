@@ -15,6 +15,8 @@
 //  limitations under the License.
 // __END_LICENSE__
 
+#include <algorithm>
+
 #include <vw/Core/Log.h>
 #include <vw/Math/Functors.h>
 #include <vw/Math/Matrix.h>
@@ -31,6 +33,116 @@
 using namespace vw;
 namespace asp {
 
+namespace {
+
+  // RPCModel::image_to_ground() evaluates a ratio of cubic polynomials in
+  // normalized lon/lat/height. That fit is only trustworthy within the
+  // height band the RPC model was generated over (lonlatheight_offset()[2]
+  // +/- lonlatheight_scale()[2]); outside of it the rational polynomial
+  // extrapolates and can return wildly incorrect ground points (seen as
+  // large spikes/pits in the output point cloud, especially for RPC models
+  // fit over a narrow height range). Compute the height range within which
+  // both cameras' fits are valid, so an iterative height search can be kept
+  // inside it.
+  void rpcHeightRange(RPCModel const& rpc1, RPCModel const& rpc2,
+                      double & min_height, double & max_height) {
+
+    double off1 = rpc1.lonlatheight_offset()[2], sc1 = rpc1.lonlatheight_scale()[2];
+    double off2 = rpc2.lonlatheight_offset()[2], sc2 = rpc2.lonlatheight_scale()[2];
+
+    // Intersection of the two cameras' valid height bands.
+    min_height = std::max(off1 - sc1, off2 - sc2);
+    max_height = std::min(off1 + sc1, off2 + sc2);
+
+    // Fall back to the first camera's own band if the two do not overlap
+    // (can happen if the cameras were fit over rather different scenes).
+    if (min_height > max_height) {
+      min_height = off1 - sc1;
+      max_height = off1 + sc1;
+    }
+  }
+
+  // A model used with the Levenberg-Marquardt solver to find the height at
+  // which the ground points obtained by projecting pix1 and pix2 to the
+  // ground (with RPCModel::image_to_ground) via the two RPC cameras are as
+  // close to each other as possible. There is a single parameter being
+  // solved for, the height (the same height is used for both cameras, as
+  // that is what makes the two resulting ECEF points comparable). The
+  // "measurement" returned by this functor is the vector between the two
+  // resulting ECEF ground points, and the solver will drive this vector
+  // towards the zero observation vector.
+  class RPCTriangulateLMA: public vw::LeastSquaresModelBase<RPCTriangulateLMA> {
+    RPCModel const& m_rpc1;
+    RPCModel const& m_rpc2;
+    Vector2 m_pix1, m_pix2;
+    double  m_min_height, m_max_height; // valid height band for both RPC models
+
+    // Cache the lonlat solutions found at the previous height so that the
+    // Newton's method solver inside image_to_ground() can be warm-started.
+    // This results in fewer Newton iterations as the height estimate
+    // converges.
+    mutable Vector2 m_lonlat_guess1, m_lonlat_guess2;
+
+  public:
+    typedef Vector<double, 1> domain_type;  // the height above the datum
+    typedef Vector<double, 3> result_type;  // ECEF point difference
+    typedef Matrix<double>    jacobian_type; // computed numerically by the base class
+
+    RPCTriangulateLMA(RPCModel const& rpc1, RPCModel const& rpc2,
+                      Vector2 const& pix1, Vector2 const& pix2):
+      m_rpc1(rpc1), m_rpc2(rpc2), m_pix1(pix1), m_pix2(pix2) {
+      rpcHeightRange(rpc1, rpc2, m_min_height, m_max_height);
+    }
+
+    // Clamp a candidate height to the range within which both RPC models
+    // are valid. This is applied both to each height the solver tries
+    // (below) and to the final solved-for height (in triangulate_pair()),
+    // since an unconstrained search can otherwise wander (or end up) far
+    // outside this range, particularly for RPC models fit over a narrow
+    // height band, or for weak (near-parallel) stereo geometry where the
+    // residual is not very sensitive to height.
+    inline double clampHeight(double height) const {
+      return std::min(std::max(height, m_min_height), m_max_height);
+    }
+
+    // True if height is at or within marginFrac of either end of the valid
+    // height band. A solved-for height can land here either because it was
+    // clamped there (the raw, unconstrained solution wanted to go outside
+    // the range where the RPC fit is valid, which typically means the pixel
+    // pair is a bad/mismatched correspondence rather than real terrain
+    // outside the known height range), or because it converged naturally
+    // right at the edge. Either way, image_to_ground()'s rational-polynomial
+    // fit is least reliable there, so such heights should not be trusted.
+    // Note that clamping makes the cost function flat right at the boundary,
+    // so the LM solver can report a "converged" status for a pinned height
+    // that is not actually meaningful; this check catches that case.
+    inline bool nearBoundary(double height, double marginFrac = 0.01) const {
+      double margin = marginFrac * (m_max_height - m_min_height);
+      return (height <= m_min_height + margin) || (height >= m_max_height - margin);
+    }
+
+    inline result_type operator()(domain_type const& H) const {
+
+      double height = clampHeight(H[0]);
+
+      Vector2 lonlat1 = m_rpc1.image_to_ground(m_pix1, height, m_lonlat_guess1);
+      Vector2 lonlat2 = m_rpc2.image_to_ground(m_pix2, height, m_lonlat_guess2);
+
+      // Update the guesses for the next call.
+      m_lonlat_guess1 = lonlat1;
+      m_lonlat_guess2 = lonlat2;
+
+      Vector3 xyz1 = m_rpc1.datum().geodetic_to_cartesian
+        (Vector3(lonlat1[0], lonlat1[1], height));
+      Vector3 xyz2 = m_rpc2.datum().geodetic_to_cartesian
+        (Vector3(lonlat2[0], lonlat2[1], height));
+
+      return xyz1 - xyz2;
+    }
+  };
+
+} // end anonymous namespace
+
   Vector3 RPCStereoModel::operator()(std::vector<Vector2> const& pixVec,
                                      Vector3& errorVec) const {
 
@@ -42,6 +154,12 @@ namespace asp {
                                 << "the number of cameras.\n");
 
     errorVec = Vector3();
+
+    if (num_cams == 2) {
+      const RPCModel *rpc_cam = dynamic_cast<const RPCModel*>(vw::unadjusted_model(m_cameras[0]));
+      double heightEstimate = rpc_cam->lonlatheight_offset()[2];
+      return triangulate_pair(pixVec[0], pixVec[1], heightEstimate, errorVec);
+    }
 
     try {
       std::vector<Vector3> camDirs(num_cams), 
@@ -99,6 +217,87 @@ namespace asp {
                                      vw::Vector2 const& pix2,
                                      double& error) const {
     return StereoModel::operator()(pix1, pix2, error);
+  }
+
+  Vector3 RPCStereoModel::triangulate_pair(Vector2 const& pix1, Vector2 const& pix2,
+                                           double height_estimate, Vector3& errorVec) const {
+
+    // Match the convention used by operator(): errorVec defaults to zero and
+    // is only set to something else once we actually have two ground points
+    // to compare.
+    errorVec = Vector3();
+
+    // Fetch the RPC camera models. This function needs the RPC-specific
+    // image_to_ground() call, which is not part of the generic CameraModel
+    // interface, so a plain ray/ray triangulation cannot be used here.
+    const RPCModel *rpc_cam1
+      = dynamic_cast<const RPCModel*>(vw::unadjusted_model(m_cameras[0]));
+    const RPCModel *rpc_cam2
+      = dynamic_cast<const RPCModel*>(vw::unadjusted_model(m_cameras[1]));
+    VW_ASSERT(rpc_cam1 != NULL && rpc_cam2 != NULL,
+              vw::ArgumentErr() << "Camera models are not RPC.\n");
+
+    // Set up and run the solver. It will vary the height until the ground
+    // points obtained from image_to_ground() for the two cameras are as
+    // close to each other as possible (ideally, coincide). The model clamps
+    // every height it is asked to evaluate to the range within which the
+    // RPC fits are valid, so the search cannot wander into a region where
+    // image_to_ground() is extrapolating and may return nonsensical values.
+    RPCTriangulateLMA model(*rpc_cam1, *rpc_cam2, pix1, pix2);
+
+    Vector<double, 1> seed;
+    seed[0] = model.clampHeight(height_estimate);
+
+    Vector<double, 3> observation(0, 0, 0); // Want the two ground points to agree
+
+    int status = 0;
+    Vector<double, 1> height_solution
+      = vw::levenberg_marquardt(model, seed, observation, status);
+
+    // If the solver failed to converge (status is eDidNotConverge or
+    // eStatusUnknown, i.e. < 1, see vw::optimization::LM_STATUS_CODES),
+    // the height (and hence the ground points derived from it) cannot be
+    // trusted, even after clamping. Bail out the same way operator() does
+    // when it cannot triangulate a point, rather than returning a clamped
+    // but possibly meaningless answer.
+    if (status < 1) {
+      errorVec = Vector3();
+      return Vector3();
+    }
+
+    // Clamp the solved-for height as well: the solver's internal parameter
+    // can still end up outside the valid range even though every function
+    // evaluation along the way was clamped (e.g. if the residual is nearly
+    // insensitive to height, as happens with weak/near-parallel stereo
+    // geometry, the Gauss-Newton step can keep pushing the raw parameter
+    // outward without changing the clamped evaluations much).
+    double height = model.clampHeight(height_solution[0]);
+
+    // A height at or near either edge of the valid band is not trustworthy
+    // (see nearBoundary() above for why this is not already caught by the
+    // status check), so treat it as a triangulation failure rather than
+    // return a point derived from it.
+    if (model.nearBoundary(height)) {
+      errorVec = Vector3();
+      return Vector3();
+    }
+
+    // Compute the ground points at the solved-for height, report the vector
+    // between them (same meaning as the errorVec computed by operator(),
+    // namely the vector between the two closest/nearest points found, one
+    // per camera), and return the point equidistant from (halfway between)
+    // them.
+    Vector2 lonlat1 = rpc_cam1->image_to_ground(pix1, height);
+    Vector2 lonlat2 = rpc_cam2->image_to_ground(pix2, height);
+
+    Vector3 xyz1 = rpc_cam1->datum().geodetic_to_cartesian
+      (Vector3(lonlat1[0], lonlat1[1], height));
+    Vector3 xyz2 = rpc_cam2->datum().geodetic_to_cartesian
+      (Vector3(lonlat2[0], lonlat2[1], height));
+
+    errorVec = xyz1 - xyz2;
+
+    return 0.5 * (xyz1 + xyz2);
   }
 
 } // namespace asp

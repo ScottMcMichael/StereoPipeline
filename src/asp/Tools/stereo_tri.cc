@@ -27,6 +27,7 @@
 #include <asp/Sessions/StereoSessionRPC.h>
 #include <asp/Sessions/StereoSessionASTER.h>
 #include <asp/Camera/RPCModel.h>
+#include <asp/Camera/RPCStereoModel.h>
 #include <asp/Camera/Covariance.h>
 #include <asp/Core/StereoSettings.h>
 #include <asp/Core/PointUtils.h>
@@ -71,7 +72,10 @@ class StereoTriangulation:
   std::vector<vw::CamPtr>        m_cameras;
   std::vector<vw::TransformPtr>  m_transforms; // e.g., map-projection or homography to undo
   vw::Datum         m_datum;
-  vw::StereoModel        m_stereo_model;
+  // A pointer is used here (rather than storing the object by value) so that
+  // a derived class, such as asp::RPCStereoModel, can be used polymorphically
+  // without being sliced down to the base vw::StereoModel.
+  boost::shared_ptr<vw::StereoModel> m_stereo_model;
   vw::BathyStereoModel           m_bathy_model;
   bool                           m_is_map_projected;
   bool                           m_bathy_correct;
@@ -95,7 +99,7 @@ public:
                       std::vector<vw::CamPtr>       const& cameras,
                       std::vector<vw::TransformPtr> const& transforms,
                       vw::Datum        const& datum,
-                      vw::StereoModel       const& stereo_model,
+                      boost::shared_ptr<vw::StereoModel> const& stereo_model,
                       vw::BathyStereoModel          const& bathy_model,
                       bool is_map_projected,
                       bool bathy_correct, OUTPUT_CLOUD_TYPE cloud_type,
@@ -142,7 +146,7 @@ public:
     pixel_type result;
     if (!m_bathy_correct) {
       try {
-        subvector(result, 0, 3) = m_stereo_model(pixVec, errorVec);
+        subvector(result, 0, 3) = (*m_stereo_model)(pixVec, errorVec);
         double errLen = norm_2(errorVec);
         if (!stereo_settings().propagate_errors) {
           subvector(result, 3, 3) = errorVec;
@@ -189,7 +193,7 @@ public:
       // The ortho mask is georeferenced, so look it up at the triangulated
       // ground point, obtained without ray bending.
       Vector3 tmpErr;
-      Vector3 uncorr = m_stereo_model(pixVec, tmpErr);
+      Vector3 uncorr = (*m_stereo_model)(pixVec, tmpErr);
       do_bathy = vw::isWaterInOrthoMask(m_ortho_bathy_mask, m_ortho_bathy_georef, uncorr);
     } else {
       // Do bathy only when both left and right pixels are under water.
@@ -202,7 +206,7 @@ public:
       if (!do_bathy) {
         // We are on dry land. Triangulate as before. In this mode
         // the bathy plane may not even exist.
-        subvector(result, 0, 3) = m_stereo_model(pixVec, errorVec);
+        subvector(result, 0, 3) = (*m_stereo_model)(pixVec, errorVec);
         subvector(result, 3, 3) = errorVec;
         return result;
       } else {
@@ -404,7 +408,7 @@ stereo_triangulation(std::vector<DispImageType> const& disparities,
                      std::vector<vw::CamPtr>        const& cameras,
                      std::vector<vw::TransformPtr>  const& transforms,
                      vw::Datum         const& datum,
-                     vw::StereoModel        const& stereo_model,
+                     boost::shared_ptr<vw::StereoModel> const& stereo_model,
                      vw::BathyStereoModel           const& bathy_model,
                      bool is_map_projected,
                      bool bathy_correct,
@@ -818,7 +822,16 @@ void stereo_triangulation(std::string const& output_prefix,
     // the regular stereo model and bathy stereo model can have
     // different interfaces and the former need not know about the
     // latter. Templates are avoided too.
-    vw::StereoModel stereo_model(camera_ptrs, angle_tol);
+    // Use the RPC-specific stereo model (which has a faster, specialized
+    // ray generation implementation) when the session type is RPC, and
+    // the generic stereo model otherwise.
+    boost::shared_ptr<vw::StereoModel> stereo_model;
+    if (opt.session->name() == "rpc")
+      stereo_model = boost::shared_ptr<vw::StereoModel>
+        (new asp::RPCStereoModel(camera_ptrs, angle_tol));
+    else
+      stereo_model = boost::shared_ptr<vw::StereoModel>
+        (new vw::StereoModel(camera_ptrs, angle_tol));
     vw::BathyStereoModel bathy_stereo_model(camera_ptrs, angle_tol);
 
     // See if to return all triangulated points, the ones where bathy correction took

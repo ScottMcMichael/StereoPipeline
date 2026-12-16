@@ -551,8 +551,9 @@ void run(Options const& opt) {
         continue;
       n_in++;
       vw::Vector3 gm = s.toGroundOrThrow(r, c, H0 - 50, g0, false);
-      vw::Vector3 gp = s.toGroundOrThrow(r, c, H0 + 50, g0, false);
-      vw::Vector3 u = (gp - gm) / vw::norm_2(gp - gm);
+      // The RPC ray direction at this pixel, through the +/-50 m points about
+      // HEIGHT_OFF (RPCModel::point_and_dir). The pixel is (samp, line).
+      vw::Vector3 u = rpc.pixel_to_vector(vw::Vector2(ls0[1], ls0[0]));
       for (int d: dhs) {
         vw::Vector3 g = s.toGroundOrThrow(r, c, H0 + d, g0, false);
         vw::Vector3 llh = s.toLlh(g);
