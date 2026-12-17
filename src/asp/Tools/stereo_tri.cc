@@ -822,11 +822,10 @@ void stereo_triangulation(std::string const& output_prefix,
     // the regular stereo model and bathy stereo model can have
     // different interfaces and the former need not know about the
     // latter. Templates are avoided too.
-    // Use the RPC-specific stereo model (which has a faster, specialized
-    // ray generation implementation) when the session type is RPC, and
-    // the generic stereo model otherwise.
+    // Use the RPC-specific stereo model when the session type is RPC and
+    // --rigorous-rpc-intersect is set, and the generic stereo model otherwise.
     boost::shared_ptr<vw::StereoModel> stereo_model;
-    if (opt.session->name() == "rpc")
+    if (opt.session->name() == "rpc" && stereo_settings().rigorous_rpc_intersect)
       stereo_model = boost::shared_ptr<vw::StereoModel>
         (new asp::RPCStereoModel(camera_ptrs, angle_tol));
     else

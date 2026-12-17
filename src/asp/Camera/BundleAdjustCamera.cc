@@ -68,8 +68,11 @@ void propagatedErrorStats(size_t left_cam_index, size_t right_cam_index,
   // Create a stereo model, to be used for triangulation
   double angle_tol = vw::StereoModel::robust_1_minus_cos
                         (asp::stereo_settings().min_triangulation_angle*M_PI/180);
-  vw::StereoModel stereo_model(left_cam, right_cam,
-                               angle_tol);
+  std::shared_ptr<vw::StereoModel> stereo_model_ptr;
+  if (opt.rigorous_rpc_intersect)
+    stereo_model_ptr.reset(new asp::RPCStereoModel(left_cam, right_cam, angle_tol));
+  else
+    stereo_model_ptr.reset(new vw::StereoModel(left_cam, right_cam, angle_tol));
 
   // If bathymetry is modeled, set up a bathy stereo model with the two planes
   // for this pair, so underwater points are triangulated with bent rays and the
@@ -108,7 +111,7 @@ void propagatedErrorStats(size_t left_cam_index, size_t right_cam_index,
         triVec = bathy_model(pixVec, errorVec, do_bathy, did_bathy);
         do_bend = did_bathy;
       } else {
-        triVec = stereo_model(left_pix, right_pix, errorVec);
+        triVec = (*stereo_model_ptr)(left_pix, right_pix, errorVec);
       }
       outStdev = asp::propagateCovariance(triVec, datum,
                                           stddev1, stddev2,
