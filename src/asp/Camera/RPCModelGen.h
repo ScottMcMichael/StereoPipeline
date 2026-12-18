@@ -20,7 +20,7 @@
 #ifndef __STEREO_CAMERA_RPC_MODEL_GEN_H__
 #define __STEREO_CAMERA_RPC_MODEL_GEN_H__
 
-#include <asp/Camera/RPCModel.h>
+#include <asp/Core/RPCModel.h>
 #include <vw/Math/LevenbergMarquardt.h>
 #include <vw/Math/BBox.h>
 

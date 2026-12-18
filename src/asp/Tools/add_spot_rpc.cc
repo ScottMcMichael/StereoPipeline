@@ -33,7 +33,7 @@
 #include <asp/Camera/CsmModel.h>
 #include <asp/Camera/SPOT_XML.h>
 #include <asp/Camera/LinescanSpotModel.h>
-#include <asp/Camera/RPCModel.h>
+#include <asp/Core/RPCModel.h>
 #include <asp/Camera/RPCModelGen.h>
 #include <xercesc/util/PlatformUtils.hpp>
 

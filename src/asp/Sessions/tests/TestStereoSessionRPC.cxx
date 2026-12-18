@@ -17,8 +17,8 @@
 
 
 #include <asp/Sessions/StereoSessionRPC.h>
-#include <asp/Camera/RPCModel.h>
-#include <asp/Camera/RPCStereoModel.h>
+#include <asp/Core/RPCModel.h>
+#include <asp/Core/RPCStereoModel.h>
 #include <asp/Camera/RPC_XML.h>
 #include <test/Helpers.h>
 

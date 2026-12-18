@@ -25,7 +25,7 @@
 
 #include <asp/Sessions/StereoSession.h>
 #include <asp/Core/BaseCameraUtils.h>
-#include <asp/Camera/RPCModel.h>
+#include <asp/Core/RPCModel.h>
 #include <asp/Camera/RPC_XML.h>
 #include <asp/Camera/CsmModel.h>
 

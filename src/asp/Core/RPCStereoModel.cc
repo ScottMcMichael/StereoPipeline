@@ -25,8 +25,8 @@
 #include <vw/Camera/CameraModel.h>
 #include <vw/Cartography/Datum.h>
 
-#include <asp/Camera/RPCModel.h>
-#include <asp/Camera/RPCStereoModel.h>
+#include <asp/Core/RPCModel.h>
+#include <asp/Core/RPCStereoModel.h>
 
 // TODO(oalexan1): See if to wipe all this code as it is no longer in use.
 
@@ -172,7 +172,8 @@ namespace {
 
         Vector2 pix = pixVec[p];
         if (pix != pix || // i.e., NaN
-            pix == vw::CameraModel::invalid_pixel()) continue;
+            pix == vw::CameraModel::invalid_pixel())
+          continue;
 
         // The base class function would call point_and_dir twice, but we only need to call it once!
         Vector3 ctr, dir;

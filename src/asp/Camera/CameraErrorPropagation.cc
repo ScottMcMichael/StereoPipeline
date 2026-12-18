@@ -20,7 +20,7 @@
 
 #include <asp/Camera/CameraErrorPropagation.h>
 #include <asp/Camera/LinescanPleiadesModel.h>
-#include <asp/Camera/RPCModel.h>
+#include <asp/Core/RPCModel.h>
 
 #include <vw/Core/Log.h>
 

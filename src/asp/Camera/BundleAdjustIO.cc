@@ -27,7 +27,7 @@
 #include <asp/Camera/Covariance.h>
 #include <asp/Camera/LinescanUtils.h>
 #include <asp/Camera/RPC_XML.h>
-#include <asp/Camera/RPCModel.h>
+#include <asp/Core/RPCModel.h>
 #include <asp/Camera/RPCModelGen.h>
 #include <asp/Camera/CameraErrorPropagation.h>
 #include <asp/Core/IpMatchingAlgs.h>

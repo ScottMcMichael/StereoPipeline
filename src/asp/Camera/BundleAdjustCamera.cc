@@ -24,7 +24,7 @@
 #include <asp/Camera/LinescanUtils.h>
 #include <asp/Camera/RPC_XML.h>
 #include <asp/Camera/CameraErrorPropagation.h>
-#include <asp/Camera/RPCStereoModel.h>
+#include <asp/Core/RPCStereoModel.h>
 #include <asp/Core/IpMatchingAlgs.h>
 #include <asp/Core/StereoSettings.h>
 #include <asp/Core/ImageUtils.h>

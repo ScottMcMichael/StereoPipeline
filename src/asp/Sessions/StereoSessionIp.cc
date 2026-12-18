@@ -26,7 +26,7 @@
 #include <asp/Core/AffineEpipolar.h>
 #include <asp/Core/StereoSettings.h>
 #include <asp/Core/FileUtils.h>
-#include <asp/Camera/RPCModel.h>
+#include <asp/Core/RPCModel.h>
 #include <asp/Sessions/StereoSession.h>
 #include <asp/Sessions/StereoSessionFactory.h>
 #include <asp/Core/ImageUtils.h>

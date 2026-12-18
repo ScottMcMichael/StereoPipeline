@@ -17,7 +17,7 @@
 
 #include <asp/Core/IpFilterUtils.h>
 #include <asp/Core/StereoSettings.h>
-#include <asp/Camera/RPCStereoModel.h>
+#include <asp/Core/RPCStereoModel.h>
 
 #include <vw/Cartography/GeoTransform.h>
 #include <vw/Math/Statistics.h>

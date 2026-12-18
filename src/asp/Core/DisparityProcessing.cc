@@ -17,7 +17,7 @@
 
 #include <asp/Core/StereoSettings.h>
 #include <asp/Core/DisparityProcessing.h>
-#include <asp/Camera/RPCStereoModel.h>
+#include <asp/Core/RPCStereoModel.h>
 #include <vw/Cartography/GeoReferenceUtils.h>
 
 #include <vw/Math/Statistics.h>

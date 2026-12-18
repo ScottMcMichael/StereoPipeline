@@ -26,8 +26,8 @@
 #include <asp/Sessions/StereoSessionPinhole.h>
 #include <asp/Sessions/StereoSessionRPC.h>
 #include <asp/Sessions/StereoSessionASTER.h>
-#include <asp/Camera/RPCModel.h>
-#include <asp/Camera/RPCStereoModel.h>
+#include <asp/Core/RPCModel.h>
+#include <asp/Core/RPCStereoModel.h>
 #include <asp/Camera/Covariance.h>
 #include <asp/Core/StereoSettings.h>
 #include <asp/Core/PointUtils.h>

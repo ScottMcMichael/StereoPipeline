@@ -15,7 +15,7 @@
 //  limitations under the License.
 // __END_LICENSE__
 
-#include <asp/Camera/RPCModel.h>
+#include <asp/Core/RPCModel.h>
 
 #include <vw/Core/StringUtils.h>
 #include <vw/Math/Vector.h>

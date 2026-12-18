@@ -22,7 +22,7 @@
 #ifndef __STEREO_SESSION_RPC_H__
 #define __STEREO_SESSION_RPC_H__
 
-#include <asp/Camera/RPCStereoModel.h>
+#include <asp/Core/RPCStereoModel.h>
 #include <asp/Sessions/StereoSessionGdal.h>
 
 // TODO:

@@ -18,7 +18,7 @@
 
 #include <asp/Sessions/StereoSessionMapProj.h>
 #include <asp/Camera/RPC_XML.h>
-#include <asp/Camera/RPCModel.h>
+#include <asp/Core/RPCModel.h>
 #include <boost/shared_ptr.hpp>
 #include <test/Helpers.h>
 

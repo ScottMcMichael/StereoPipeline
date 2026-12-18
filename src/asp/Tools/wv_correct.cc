@@ -32,7 +32,7 @@
 #include <asp/Core/AspProgramOptions.h>
 #include <asp/Core/FileUtils.h>
 #include <asp/Camera/RPC_XML.h>
-#include <asp/Camera/RPCModel.h>
+#include <asp/Core/RPCModel.h>
 
 #include <vw/Image/RoundAndClamp.h>
 #include <vw/Image/Interpolation.h>

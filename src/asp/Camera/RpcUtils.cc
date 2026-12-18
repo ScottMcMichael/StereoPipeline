@@ -18,7 +18,7 @@
 // RPC model utilities
 
 #include <asp/Camera/RpcUtils.h>
-#include <asp/Camera/RPCModel.h>
+#include <asp/Core/RPCModel.h>
 
 #include <vw/Cartography/GeoReference.h>
 

@@ -17,7 +17,7 @@
 
 #include <asp/Camera/RPCModelGen.h>
 #include <asp/Camera/RpcUtils.h>
-#include <asp/Camera/RPCModel.h>
+#include <asp/Core/RPCModel.h>
 
 #include <vw/Math/Geometry.h>
 #include <vw/Math/BBox.h>
