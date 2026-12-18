@@ -24,6 +24,7 @@
 #include <asp/Camera/LinescanUtils.h>
 #include <asp/Camera/RPC_XML.h>
 #include <asp/Camera/CameraErrorPropagation.h>
+#include <asp/Camera/RPCStereoModel.h>
 #include <asp/Core/IpMatchingAlgs.h>
 #include <asp/Core/StereoSettings.h>
 #include <asp/Core/ImageUtils.h>
@@ -69,8 +70,8 @@ void propagatedErrorStats(size_t left_cam_index, size_t right_cam_index,
   double angle_tol = vw::StereoModel::robust_1_minus_cos
                         (asp::stereo_settings().min_triangulation_angle*M_PI/180);
   std::shared_ptr<vw::StereoModel> stereo_model_ptr;
-  if (opt.rigorous_rpc_intersect)
-    stereo_model_ptr.reset(new asp::RPCStereoModel(left_cam, right_cam, angle_tol));
+  if (asp::stereo_settings().rigorous_rpc_intersect)
+    stereo_model_ptr.reset(new RPCStereoModel(left_cam, right_cam, angle_tol));
   else
     stereo_model_ptr.reset(new vw::StereoModel(left_cam, right_cam, angle_tol));
 

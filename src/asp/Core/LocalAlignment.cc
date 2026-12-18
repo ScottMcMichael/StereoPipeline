@@ -319,7 +319,7 @@ namespace asp {
                                      // These get modified
                                      std::vector<vw::InterestPoint> & left_local_ip,
                                      std::vector<vw::InterestPoint> & right_local_ip,
-                                     std::vector<size_t>                & ip_inlier_indices) {
+                                     std::vector<size_t>            & ip_inlier_indices) {
 
     bool matches_as_txt = stereo_settings().matches_as_txt;
 

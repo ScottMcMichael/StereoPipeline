@@ -17,6 +17,7 @@
 
 #include <asp/Core/StereoSettings.h>
 #include <asp/Core/DisparityProcessing.h>
+#include <asp/Camera/RPCStereoModel.h>
 #include <vw/Cartography/GeoReferenceUtils.h>
 
 #include <vw/Math/Statistics.h>
@@ -163,8 +164,13 @@ void filter_D_sub(ASPGlobalOptions const& opt,
   // Set up the stereo model for doing triangulation
   double angle_tol = vw::StereoModel
     ::robust_1_minus_cos(stereo_settings().min_triangulation_angle*M_PI/180);
-  vw::StereoModel model(left_camera_model.get(), right_camera_model.get(),
-                        angle_tol);
+  std::shared_ptr<vw::StereoModel> model_ptr;
+  if (stereo_settings().rigorous_rpc_intersect)
+    model_ptr.reset(new asp::RPCStereoModel(left_camera_model.get(), right_camera_model.get(),
+                        angle_tol));
+  else
+    model_ptr.reset(new vw::StereoModel(left_camera_model.get(), right_camera_model.get(),
+                        angle_tol));
 
   float HIGH_ERROR = std::numeric_limits<float>::max();
   ImageView<float> tri_err(sub_disp.cols(), sub_disp.rows());
@@ -194,7 +200,7 @@ void filter_D_sub(ASPGlobalOptions const& opt,
       double err;
       Vector3 xyz;
       try {
-        xyz = model(left_pix, right_pix, err);
+        xyz = (*model_ptr)(left_pix, right_pix, err);
       } catch (...) {
         xyz = Vector3();
       }

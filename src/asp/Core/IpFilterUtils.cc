@@ -17,6 +17,7 @@
 
 #include <asp/Core/IpFilterUtils.h>
 #include <asp/Core/StereoSettings.h>
+#include <asp/Camera/RPCStereoModel.h>
 
 #include <vw/Cartography/GeoTransform.h>
 #include <vw/Math/Statistics.h>
@@ -167,13 +168,19 @@ bool tri_ip_filtering(std::vector<vw::InterestPoint> const& matched_ip1,
 
   double angle_tol = vw::StereoModel::robust_1_minus_cos(stereo_settings().min_triangulation_angle*M_PI/180);
 
-  vw::StereoModel model(cam1, cam2, angle_tol);
+  std::shared_ptr<vw::StereoModel> model_ptr;
+  if (stereo_settings().rigorous_rpc_intersect)
+    model_ptr.reset(new asp::RPCStereoModel(cam1, cam2, angle_tol));
+  else
+    model_ptr.reset(new vw::StereoModel(cam1, cam2, angle_tol));
+
+
   size_t count = 0;
   const double HIGH_ERROR = 9999999;
   for (auto it = valid_indices.begin(); it != valid_indices.end(); it++) {
     size_t i = *it;
-    model(Vector2(matched_ip1[i].x, matched_ip1[i].y),
-          Vector2(matched_ip2[i].x, matched_ip2[i].y), error_samples[count]);
+    (*model_ptr)(Vector2(matched_ip1[i].x, matched_ip1[i].y),
+                 Vector2(matched_ip2[i].x, matched_ip2[i].y), error_samples[count]);
     if (error_samples[count] == 0)
       error_samples[count] = HIGH_ERROR;
     count++;
@@ -362,8 +369,12 @@ size_t filter_ip_by_lonlat_and_elevation(vw::TransformPtr         tx_left,
 
   double angle_tolerance = vw::StereoModel::robust_1_minus_cos
     (stereo_settings().min_triangulation_angle*M_PI/180);
-  vw::StereoModel model(left_camera_model, right_camera_model,
-                        angle_tolerance);
+
+  std::shared_ptr<vw::StereoModel> model_ptr;
+  if (stereo_settings().rigorous_rpc_intersect)
+    model_ptr.reset(new asp::RPCStereoModel(left_camera_model, right_camera_model, angle_tolerance));
+  else
+    model_ptr.reset(new vw::StereoModel(left_camera_model, right_camera_model, angle_tolerance));
 
   bool aligned_ip = (tx_left.get() != NULL && tx_right != NULL);
 
@@ -379,7 +390,7 @@ size_t filter_ip_by_lonlat_and_elevation(vw::TransformPtr         tx_left,
     double err = -1.0;
     Vector3 xyz(0.0, 0.0, 0.0);
     try {
-      xyz = model(p1, p2, err);
+      xyz = (*model_ptr)(p1, p2, err);
     } catch(...) {
       xyz = Vector3();
     }
@@ -416,13 +427,17 @@ void filter_ip_using_cameras(std::vector<vw::InterestPoint> & ip1,
 
   double angle_tol = vw::StereoModel
     ::robust_1_minus_cos(stereo_settings().min_triangulation_angle*M_PI/180);
-  vw::StereoModel model(cam1, cam2, angle_tol);
+  std::shared_ptr<vw::StereoModel> model_ptr;
+  if (stereo_settings().rigorous_rpc_intersect)
+    model_ptr.reset(new asp::RPCStereoModel(cam1, cam2, angle_tol));
+  else
+    model_ptr.reset(new vw::StereoModel(cam1, cam2, angle_tol));
   double HIGH_ERROR = std::numeric_limits<double>::max();
   for (size_t i = 0; i < ip1.size(); i++) {
     Vector3 xyz;
     try {
-      xyz = model(Vector2(ip1[i].x, ip1[i].y), Vector2(ip2[i].x, ip2[i].y),
-                  tri_errors[i]);
+      xyz = (*model_ptr)(Vector2(ip1[i].x, ip1[i].y), Vector2(ip2[i].x, ip2[i].y),
+                         tri_errors[i]);
     } catch(...) {
       xyz = Vector3();
     }
@@ -540,8 +555,11 @@ void ip_filter_using_dem(std::string              const & ip_filter_using_dem,
 
   double angle_tol = vw::StereoModel
     ::robust_1_minus_cos(stereo_settings().min_triangulation_angle*M_PI/180);
-  vw::StereoModel model(left_camera_model.get(), right_camera_model.get(),
-                        angle_tol);
+  std::shared_ptr<vw::StereoModel> model_ptr;
+  if (stereo_settings().rigorous_rpc_intersect)
+    model_ptr.reset(new asp::RPCStereoModel(left_camera_model.get(), right_camera_model.get(), angle_tol));
+  else
+    model_ptr.reset(new vw::StereoModel(left_camera_model.get(), right_camera_model.get(), angle_tol));
 
   std::set<int> invalid_indices;
   for (size_t it = 0; it < left_aligned_ip.size(); it++) {
@@ -552,7 +570,7 @@ void ip_filter_using_dem(std::string              const & ip_filter_using_dem,
     double err = -1.0;
     Vector3 xyz(0.0, 0.0, 0.0);
     try {
-      xyz = model(left_pix, right_pix, err);
+      xyz = (*model_ptr)(left_pix, right_pix, err);
     } catch(...) {
       xyz = Vector3();
     }
