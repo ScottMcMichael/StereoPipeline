@@ -950,8 +950,7 @@ compute-error-vector
 rigorous-rpc-intersect
     For RPC cameras, triangulate using the RPC-specific stereo model, which
     traces the RPC model rather than intersecting straight rays. By default,
-    the generic stereo model is used. This option has no effect for other
-    camera types.
+    the generic stereo model is used. Only implemented for two images.
 
 enable-atmospheric-refraction-correction
     Enable atmospheric refraction correction for Pleiades linescan cameras. By default, 

@@ -52,12 +52,8 @@ boost::shared_ptr<vw::CameraModel> load_rpc_camera_model(std::string const& path
 }
 
 // Compare the stereo models on the given pixel pairs. Each pair is (pixels1[i],
-// pixels2[i]), in the raw images of the first and second camera, respectively.
-// The tolerances are for the comparisons below: plain_tol is for the plain vs
-// RPC stereo model points, full_tol for the straight-ray RPC stereo model vs
-// triangulate_pair() points (not checked if not positive), and err_tol for
-// the triangulation error norm of the two RPC methods. Returns the points
-// triangulated by the RPC stereo model.
+// pixels2[i]), in the raw images of the first and second camera. Returns the 
+// points triangulated by the RPC stereo model.
 std::vector<Vector3>
 test_stereo_models(const std::string &path1, const std::string &path2,
                    std::vector<Vector2> const& pixels1,
@@ -149,19 +145,7 @@ TEST(RPCXML, ReadRPC) {
 
   xercesc::XMLPlatformUtils::Terminate();
 }
-/*
-TEST(RPCStereoModel, mvpMatchTest) {
-  xercesc::XMLPlatformUtils::Initialize();
-  test_stereo_models("wv_mvp_1.xml", "wv_mvp_2.xml");
-  xercesc::XMLPlatformUtils::Terminate();
-}
 
-TEST(RPCStereoModel, greenlandMatchTest) {
-  xercesc::XMLPlatformUtils::Initialize();
-  test_stereo_models("wv_test1.xml", "wv_test2.xml");
-  xercesc::XMLPlatformUtils::Terminate();
-}
-*/
 TEST(RPCStereoModel, wvMatchTest) {
   xercesc::XMLPlatformUtils::Initialize();
 
