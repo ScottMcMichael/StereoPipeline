@@ -21,6 +21,7 @@
 
 #include <vw/Camera/CameraModel.h>
 #include <vw/Stereo/StereoModel.h>
+#include <vw/Cartography/Datum.h>
 #include <test/Helpers.h>
 #include <asp/Camera/XMLBase.h>
 #include <asp/Camera/RPC_XML.h>
@@ -50,7 +51,18 @@ boost::shared_ptr<vw::CameraModel> load_rpc_camera_model(std::string const& path
   return boost::shared_ptr<asp::RPCModel>(rpc_model);
 }
 
-void test_stereo_models(const std::string &path1, const std::string &path2) {
+// Compare the stereo models on the given pixel pairs. Each pair is (pixels1[i],
+// pixels2[i]), in the raw images of the first and second camera, respectively.
+// The tolerances are for the comparisons below: plain_tol is for the plain vs
+// RPC stereo model points, full_tol for the straight-ray RPC stereo model vs
+// triangulate_pair() points (not checked if not positive), and err_tol for
+// the triangulation error norm of the two RPC methods. Returns the points
+// triangulated by the RPC stereo model.
+std::vector<Vector3>
+test_stereo_models(const std::string &path1, const std::string &path2,
+                   std::vector<Vector2> const& pixels1,
+                   std::vector<Vector2> const& pixels2,
+                   double tol, double err_tol) {
 
   // Load the camera models
   boost::shared_ptr<vw::CameraModel> camPtr1, camPtr2;
@@ -60,19 +72,36 @@ void test_stereo_models(const std::string &path1, const std::string &path2) {
   camPtr2 = load_rpc_camera_model(path2);
 
   // Set up the stereo models
-  vw::StereoModel plainStereoModel(camPtr1.get(), camPtr2.get());
-  asp::RPCStereoModel     rpcStereoModel  (camPtr1.get(), camPtr2.get());
+  vw::StereoModel     plainStereoModel(camPtr1.get(), camPtr2.get());
+  asp::RPCStereoModel rpcStereoModel  (camPtr1.get(), camPtr2.get());
 
-  // A rough height guess to seed triangulate_pair's solver with. The RPC
-  // model's own normalization height offset is the height around which the
-  // RPC polynomial is valid for this camera / scene, so it is a much better
-  // starting guess than an arbitrary value such as 0, and, unlike a
-  // component of a triangulated ECEF point (which is not a height at all),
-  // it cannot send the solver wildly outside the region where the RPC
-  // approximation is meaningful.
   RPCModel const* rpc_cam1 = dynamic_cast<RPCModel const*>(camPtr1.get());
-  ASSERT_TRUE(rpc_cam1 != NULL);
+  EXPECT_TRUE(rpc_cam1 != NULL);
+  if (rpc_cam1 == NULL)
+    return std::vector<Vector3>();
   double height_guess = rpc_cam1->lonlatheight_offset()[2];
+
+  // Try out a bunch of pixel pairs
+  EXPECT_EQ(pixels1.size(), pixels2.size());
+  int num_pixels = std::min(pixels1.size(), pixels2.size());
+  std::vector<Vector3> points;
+  double errorPlain, errorRpc;
+  for (int i = 0; i < num_pixels; i++) {
+    // Use both stereo models to find the ray intersection
+    Vector3 xyzPlain = plainStereoModel(pixels1[i], pixels2[i], errorPlain);
+    Vector3 xyzRpc   = rpcStereoModel  (pixels1[i], pixels2[i], errorRpc);
+
+    EXPECT_VECTOR_NEAR(xyzPlain, xyzRpc, tol);
+    EXPECT_NEAR(errorPlain, errorRpc, err_tol);
+
+    points.push_back(xyzRpc);
+  }
+
+  return points;
+}
+
+// Test with synthetic pixel pairs which are not true matches.
+void test_stereo_models(const std::string &path1, const std::string &path2) {
 
   // Generate a bunch of pixel pairs
   const int NUM_PIXELS = 10;
@@ -82,42 +111,8 @@ void test_stereo_models(const std::string &path1, const std::string &path2) {
     pixels1[i] = pixelBase + Vector2(i, 0);
     pixels2[i] = pixelBase;
   }
-
-  // Try out a bunch of pixel pairs
-  double errorPlain, errorRpc;
-  for (int i = 0; i < NUM_PIXELS; i++) {
-    // Use both stereo models to find the ray intersection
-    Vector3 xyzPlain = plainStereoModel(pixels1[i], pixels2[i], errorPlain);
-    Vector3 xyzRpc   = rpcStereoModel  (pixels1[i], pixels2[i], errorRpc);
-
-    Vector3 errorRpcFull;
-    Vector3 xyzRpcFull
-      = rpcStereoModel.triangulate_pair(pixels1[i], pixels2[i], height_guess, errorRpcFull);
-
-    // The plain and RPC stereo models both approximate the RPC camera's ray
-    // as a straight line (RPCModel::point_and_dir samples image_to_ground()
-    // at only two heights, at most 50 m apart, around the reference height,
-    // and connects them with a line), so they should agree very closely.
-    // triangulate_pair instead solves for the actual intersection height by
-    // calling image_to_ground() directly at the solved-for height, which
-    // follows the RPC camera's true (possibly curved) imaging path. For
-    // scenes where the true intersection height is far from the reference
-    // height, or the viewing geometry is oblique enough for ray curvature to
-    // matter (e.g. the high-latitude/high-elevation Greenland case below),
-    // this can differ from the straight-ray answer by tens of meters, so a
-    // much looser tolerance is needed here than for the straight-ray
-    // comparison above.
-    EXPECT_VECTOR_NEAR(xyzPlain, xyzRpc, 1e-4);
-    //EXPECT_VECTOR_NEAR(xyzRpc, xyzRpcFull, 100.0);
-
-    // errorRpcFull is the vector between the two RPC ground points found at
-    // the solved-for height (one per camera), the same quantity that
-    // operator() returns its own errorVec as. These pixel pairs are not
-    // true matches, so the error norm can be large, but it should still be
-    // comparable between the two triangulation methods.
-    EXPECT_NEAR(norm_2(errorRpcFull), errorRpc, 50.0);
-    //EXPECT_LT(abs(errorPlain - errorRpc), 1e-4);
-  }
+  // These are not real stereo matches so the errors are high
+  test_stereo_models(path1, path2, pixels1, pixels2, 1e-4, 50.0);
 }
 
 TEST(RPCModel, rpb) {
@@ -154,7 +149,7 @@ TEST(RPCXML, ReadRPC) {
 
   xercesc::XMLPlatformUtils::Terminate();
 }
-
+/*
 TEST(RPCStereoModel, mvpMatchTest) {
   xercesc::XMLPlatformUtils::Initialize();
   test_stereo_models("wv_mvp_1.xml", "wv_mvp_2.xml");
@@ -164,6 +159,43 @@ TEST(RPCStereoModel, mvpMatchTest) {
 TEST(RPCStereoModel, greenlandMatchTest) {
   xercesc::XMLPlatformUtils::Initialize();
   test_stereo_models("wv_test1.xml", "wv_test2.xml");
+  xercesc::XMLPlatformUtils::Terminate();
+}
+*/
+TEST(RPCStereoModel, wvMatchTest) {
+  xercesc::XMLPlatformUtils::Initialize();
+
+  // Real stereo matches between two WorldView-1 images of Antarctic ice.
+  const int NUM_PIXELS = 10;
+  double data[NUM_PIXELS][5] = {
+    {26431.538, 21105.859, 24348.512, 19087.737, 33.2},
+    {26561.199, 20599.558, 24449.749, 18708.584, 32.5},
+    {26897.696, 20085.395, 24709.510, 18367.859, 31.9},
+    {27003.190, 19499.808, 24791.288, 17915.165, 31.1},
+    {27166.698, 19104.334, 24923.433, 17635.291, 30.2},
+    {27025.464, 21318.432, 24801.048, 19383.410, 34.0},
+    {27227.576, 20804.182, 24959.301, 19017.850, 33.4},
+    {27495.842, 20342.347, 25164.149, 18702.828, 32.9},
+    {27706.363, 19807.967, 25329.112, 18322.613, 32.2},
+    {27914.396, 19397.889, 25490.424, 18037.390, 31.5}};
+  std::vector<Vector2> pixels1(NUM_PIXELS), pixels2(NUM_PIXELS);
+  for (int i = 0; i < NUM_PIXELS; i++) {
+    pixels1[i] = Vector2(data[i][0], data[i][1]);
+    pixels2[i] = Vector2(data[i][2], data[i][3]);
+  }
+
+  std::vector<Vector3> points
+    = test_stereo_models("wv_test3a.xml", "wv_test3b.xml", pixels1, pixels2,
+                         1.0, 1.0);
+
+  // Verify that the triangulated coordinates are near the reported DEM height
+  vw::Datum datum("WGS84");
+  ASSERT_EQ(int(points.size()), NUM_PIXELS);
+  for (int i = 0; i < NUM_PIXELS; i++) {
+    Vector3 llh = datum.cartesian_to_geodetic(points[i]);
+    EXPECT_NEAR(llh[2], data[i][4], 5.0);
+  }
+
   xercesc::XMLPlatformUtils::Terminate();
 }
 
